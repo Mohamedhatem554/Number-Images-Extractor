@@ -2,9 +2,6 @@ import os
 import numpy as np
 from nn import NeuralNet
 
-# INPUT_DIM, HIDDEN_DIM, OUTPUT_DIM = 1024, 64, 10
-# FLAT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "best_flat_digits.npy")
-
 def make_digits_net(input_dim, hidden_dim=64, output_dim=10):
     return NeuralNet(input_dim, hidden_dim, output_dim)
 

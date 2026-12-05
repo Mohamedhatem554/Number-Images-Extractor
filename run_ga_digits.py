@@ -3,7 +3,7 @@ import time
 import numpy as np
 from data_digits import load_dataset
 from digits_model import make_digits_net, save_best_flat
-from ga_new import run_ga
+from ga import run_ga
 
 def main():
     types = ["sklearn", "uci", "mnist"]
