@@ -35,21 +35,39 @@ def select_roulette(pop, fit, rng, index=None):
 
     return pop[idx].copy(), idx
 
-def crossover(parent1, parent2, rng, nn, fit1, fit2):
-    child = parent1.copy()
-    W1_size = nn.input_dim * nn.hidden_dim
-    W1_first = child[:W1_size].reshape(nn.input_dim, nn.hidden_dim)
-    W1_second = parent2[:W1_size].reshape(nn.input_dim, nn.hidden_dim)
+def crossover(p1, p2, rng, nn, f1, f2):
+    c = p1.copy()
+    W1_end = nn.input_dim * nn.hidden_dim
+    b1_end = W1_end + nn.hidden_dim
+    W2_end = b1_end + nn.hidden_dim * nn.output_dim
+    b2_end = W2_end + nn.output_dim
 
-    p = fit2 / (fit1 + fit2 + 1e-9)
-    row_mask = rng.random(nn.input_dim) < p
+    # --- W1: per-row, weighted by fitness (existing behavior) ---
+    W1a = c[:W1_end].reshape(nn.input_dim, nn.hidden_dim)
+    W1b = p2[:W1_end].reshape(nn.input_dim, nn.hidden_dim)
+    p_swap = f2 / (f1 + f2 + 1e-9)
+    row_mask = rng.random(nn.input_dim) < p_swap
+    W1a[row_mask] = W1b[row_mask]
+    c[:W1_end] = W1a.ravel()
 
-    W1_first[row_mask] = W1_second[row_mask]
-    child[:W1_size] = W1_first.ravel()
+    # --- b1: per-element, 50/50 ---
+    b1_mask = rng.random(nn.hidden_dim) < 0.5
+    c[W1_end:b1_end][b1_mask] = p2[W1_end:b1_end][b1_mask]
 
-    return child
+    # --- W2: per-row (each output neuron's hidden-weights), weighted ---
+    W2a = c[b1_end:W2_end].reshape(nn.hidden_dim, nn.output_dim)
+    W2b = p2[b1_end:W2_end].reshape(nn.hidden_dim, nn.output_dim)
+    row_mask = rng.random(nn.hidden_dim) < p_swap
+    W2a[row_mask] = W2b[row_mask]
+    c[b1_end:W2_end] = W2a.ravel()
 
-def mutate(child, rng, best, rate=None, sigma=0.05):
+    # --- b2: per-element, 50/50 ---
+    b2_mask = rng.random(nn.output_dim) < 0.5
+    c[W2_end:b2_end][b2_mask] = p2[W2_end:b2_end][b2_mask]
+
+    return c
+
+def mutate(child, rng, best, rate=None, sigma=0.05, pull_prob=0.5):
     if rate is None or rate == 0:
         rate = 50.0 / child.size
 
@@ -59,9 +77,15 @@ def mutate(child, rng, best, rate=None, sigma=0.05):
     if n == 0:
         return child
 
-    alpha = rng.random(n) * 0.5
-    child[mask] = child[mask] + alpha * (best[mask] - child[mask]) + rng.normal(0, sigma, size=n)
+    pull_mask = rng.random(n) < pull_prob
 
+    alpha = rng.random(n) * 0.5
+    delta = np.where(
+        pull_mask,
+        alpha * (best[mask] - child[mask]),
+        rng.normal(0, sigma * 4, size=n),
+    )
+    child[mask] = child[mask] + delta + rng.normal(0, sigma, size=n)
     return child
 
 def run_ga(nn, X, y, pop_size, generations, elite, mut_rate, patience, seed, on_generation):
@@ -74,53 +98,13 @@ def run_ga(nn, X, y, pop_size, generations, elite, mut_rate, patience, seed, on_
             # fits = [evaluate(chromosome, nn, X, y) for chromosome in population]
             # fits = pool.starmap(evaluate, [(chromosome, nn, X, y) for chromosome in population])
             fits = pool.map(_evaluate_tasks, population)
-            # The Error
-
-            # Loading digits data...
-            # Train: (1000, 784), Test: (10000, 784)
-            # Evolving a network with 50890 weights...
-            # multiprocessing.pool.RemoteTraceback: 
-            # """
-            # Traceback (most recent call last):
-            # File "/usr/lib/python3.14/multiprocessing/pool.py", line 125, in worker
-            #     result = (True, func(*args, **kwds))
-            #                     ~~~~^^^^^^^^^^^^^^^
-            # File "/usr/lib/python3.14/multiprocessing/pool.py", line 51, in starmapstar
-            #     return list(itertools.starmap(args[0], args[1]))
-            # TypeError: _evaluate_tasks() takes 1 positional argument but 50890 were given
-            # """
-
-            # The above exception was the direct cause of the following exception:
-
-            # Traceback (most recent call last):
-            # File "/mnt/driveD/Courses/GA/ga_nn_project/./run_ga_digits.py", line 50, in <module>
-            #     main()
-            #     ~~~~^^
-            # File "/mnt/driveD/Courses/GA/ga_nn_project/./run_ga_digits.py", line 24, in main
-            #     best_flat, history = run_ga(
-            #                         ~~~~~~^
-            #         nn, X_tr, y_tr,
-            #         ^^^^^^^^^^^^^^^
-            #     ...<6 lines>...
-            #         on_generation=on_gen,
-            #         ^^^^^^^^^^^^^^^^^^^^^
-            #     )
-            #     ^
-            # File "/mnt/driveD/Courses/GA/ga_nn_project/ga_new.py", line 76, in run_ga
-            #     fits = pool.starmap(_evaluate_tasks, population)
-            # File "/usr/lib/python3.14/multiprocessing/pool.py", line 375, in starmap
-            #     return self._map_async(func, iterable, starmapstar, chunksize).get()
-            #         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
-            # File "/usr/lib/python3.14/multiprocessing/pool.py", line 774, in get
-            #     raise self._value
-            # TypeError: _evaluate_tasks() takes 1 positional argument but 50890 were given
-
 
             best_idx = np.argmax(fits)
             history.append({
                 "gen": gen,
-                "best": max(fits),
-                "mean": float(np.mean(fits))
+                "best": float(max(fits)),
+                "mean": float(np.mean(fits)),
+                "std":  float(np.std(fits)),
             })
 
             on_generation(history[-1], population[best_idx].copy())
