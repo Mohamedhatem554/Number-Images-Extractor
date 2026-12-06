@@ -1,4 +1,5 @@
 import numpy as np
+from scipy.ndimage import shift, rotate
 from sklearn.model_selection import train_test_split
 from pathlib import Path
 
@@ -13,7 +14,7 @@ def load_dataset(dataset_name, seed=0):
             shape = (8, 8)
         case "uci":
             X, y, shape = _parse_csv_images()
-            X = np.array([_augment_image(img, shape) for img in X])
+            X = np.array([_augment_data(img, shape) for img in X])
         case "mnist":
             X_tr, y_tr, shape = _parse_mnist(
                 "./Data/MNIST/train-images-idx3-ubyte",
@@ -25,7 +26,7 @@ def load_dataset(dataset_name, seed=0):
             )
 
             rng = np.random.default_rng(seed)
-            idx = rng.choice(len(X_tr), 1000, replace=False)
+            idx = rng.choice(len(X_tr), 5000, replace=False)
             X_tr, y_tr = X_tr[idx], y_tr[idx]
             return {"train": (X_tr, y_tr), "test": (X_te, y_te)}, shape
         case _:
@@ -100,16 +101,16 @@ def _sklearn_dataset():
     from sklearn.datasets import load_digits
     return load_digits(return_X_y=True)
 
-def _augment_image(img_flat, shape):
-    from scipy.ndimage import gaussian_filter
-    img = img_flat.reshape(shape)
-    img = gaussian_filter(img, sigma=0.5)
-
-    noise = np.random.normal(0, 0.1, img.shape)
-    img = img + noise
-
-    img = np.clip(img, 0, 1)
-    return img.flatten()
+def _augment_data(X, y, num_augments=2):
+    X_aug, y_aug = [X], [y]
+    for _ in range(num_augments):
+        # Randomly shift pixels up/down/left/right by up to 2 pixels
+        shifted_x = np.array([shift(img.reshape(28, 28), 
+                                    shift=(np.random.randint(-2, 3), np.random.randint(-2, 3)), 
+                                    cval=0).flatten() for img in X])
+        X_aug.append(shifted_x)
+        y_aug.append(y)
+    return np.vstack(X_aug), np.concatenate(y_aug)
 
 def _parse_mnist(image_path, label_path):
     import struct

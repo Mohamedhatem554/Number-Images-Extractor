@@ -1,45 +1,53 @@
 import numpy as np
 from PIL import Image, ImageOps
+from scipy.ndimage import center_of_mass, shift
 
-def load_and_preprocess_image(filepath, size=8):
+def load_and_preprocess_image(filepath, size=28):
     img = Image.open(filepath)
     img = ImageOps.exif_transpose(img)
     img = img.convert("L")
     
-    # Convert to numpy to find the "ink"
+    # 1. Invert so background is black (0) and ink is white (255)
+    img = ImageOps.invert(img)
     arr = np.asarray(img)
     
-    # Threshold: find pixels darker than the average background
-    # This isolates the digit from the wall/paper
-    thresh = arr < np.mean(arr) 
+    # 2. Find the bounding box of the ink
+    thresh = arr > 50 
     
     if thresh.any():
-        # Find the bounding box of the dark pixels
         rows = np.any(thresh, axis=1)
         cols = np.any(thresh, axis=0)
         rmin, rmax = np.where(rows)[0][[0, -1]]
         cmin, cmax = np.where(cols)[0][[0, -1]]
         
-        # Crop to the digit (with a small padding)
-        pad = max(2, int(0.1 * (rmax - rmin + cmax - cmin) / 2))
-        rmin = max(0, rmin - pad)
-        rmax = min(arr.shape[0] - 1, rmax + pad)
-        cmin = max(0, cmin - pad)
-        cmax = min(arr.shape[1] - 1, cmax + pad)
+        # Crop to the digit
+        img = img.crop((cmin, rmin, cmax + 1, rmax + 1))
+
+    # 3. Resize to 20x20 maintaining aspect ratio
+    w, h = img.size
+    if w > h:
+        new_w = 20
+        new_h = int(20 * h / w)
+    else:
+        new_h = 20
+        new_w = int(20 * w / h)
         
-        img = img.crop((cmin, rmin, cmax, rmax))
+    img = img.resize((new_w, new_h), Image.LANCZOS)
 
-    # Now resize to the target size
-    img = img.resize((size, size), Image.LANCZOS)
-    arr = np.asarray(img, dtype=np.float32) / 255.0
+    # 4. Paste into 28x28 black canvas, centered
+    canvas = Image.new("L", (28, 28), 0) 
+    paste_x = (28 - new_w) // 2
+    paste_y = (28 - new_h) // 2
+    canvas.paste(img, (paste_x, paste_y))
+    
+    # 5. Convert to numpy float 0.0 - 1.0
+    arr = np.asarray(canvas, dtype=np.float32) / 255.0
 
-    # Invert if the background is light (paper/wall)
-    if arr.mean() > 0.5:
-        arr = 1.0 - arr
-
-    # Re-stretch to full 0..1 range
-    lo, hi = arr.min(), arr.max()
-    if hi > lo:
-        arr = (arr - lo) / (hi - lo)
+    # 6. Center by Center of Mass (MNIST Standard)
+    if arr.sum() > 0:
+        cy, cx = center_of_mass(arr)
+        shift_y = 14 - cy
+        shift_x = 14 - cx
+        arr = shift(arr, shift=(shift_y, shift_x), cval=0)
 
     return arr.flatten()

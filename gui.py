@@ -273,7 +273,7 @@ class App:
     def _update_visuals(self, img_array, true_label):
         """Draw the image and prediction bars."""
         self.ax_img.clear()
-        self.ax_img.imshow(img_array, cmap="gray_r")
+        self.ax_img.imshow(img_array, cmap="gray")
         self.ax_img.axis("off")
         self.cv_img.draw_idle()
 
